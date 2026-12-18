@@ -13,11 +13,14 @@ RED = "#b22222"
 GREEN = "#2e8b57"
 STATE_FILE = "portfolio_inputs.json"
 
-# 允许缩放 + 手机端表格横向滚动，避免把页面撑到无法缩小
+# 手机端：页面缩放 0.9，表格横向滚动，避免撑到无法缩小
 st.markdown(
     """
     <style>
     @media (max-width: 768px) {
+        html, body, [data-testid="stAppViewContainer"] {
+            zoom: 0.9;
+        }
         [data-testid="stDataFrame"] {
             overflow-x: auto !important;
         }
@@ -30,7 +33,6 @@ st.markdown(
     unsafe_allow_html=True
 )
 
-# 默认显示场外基金持仓分析
 page = st.sidebar.radio("页面", ["场外基金持仓分析", "指数监控"], index=0)
 
 # =========================================================
@@ -297,7 +299,7 @@ def render_fund_page():
 
     hide_cols = st.multiselect(
         "隐藏列（可多选）",
-        options=["板块权重", "计划买入", "买入进度", "买入金额", "持仓金额", "持有收益"],
+        options=["板块权重", "权重", "计划买入", "买入进度", "买入金额", "持仓金额", "持有收益"],
         default=[],
         placeholder="选择要隐藏的列..."
     )
