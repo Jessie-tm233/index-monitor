@@ -13,175 +13,28 @@ RED = "#b22222"
 GREEN = "#2e8b57"
 STATE_FILE = "portfolio_inputs.json"
 
-# 允许页面缩放 + 固定第一列样式
+# 允许缩放 + 手机端表格横向滚动，避免把页面撑到无法缩小
 st.markdown(
     """
     <style>
-    /* 允许缩放 */
-    meta[name="viewport"] { content: "width=device-width, initial-scale=1, maximum-scale=5, user-scalable=yes"; }
-    /* 固定表格第一列（作用于 st.dataframe 内部） */
-    [data-testid="stDataFrame"] div[role="grid"] > div > div:first-child {
-        position: sticky;
-        left: 0;
-        z-index: 2;
-        background: white;
+    @media (max-width: 768px) {
+        [data-testid="stDataFrame"] {
+            overflow-x: auto !important;
+        }
+        [data-testid="stDataFrame"] > div {
+            min-width: 900px;
+        }
     }
     </style>
     """,
     unsafe_allow_html=True
 )
 
-page = st.sidebar.radio("页面", ["指数监控", "场外基金持仓分析"])
+# 默认显示场外基金持仓分析
+page = st.sidebar.radio("页面", ["场外基金持仓分析", "指数监控"], index=0)
 
 # =========================================================
-# 页面 1：指数监控
-# =========================================================
-def render_index_page():
-    st.title("指数监控面板")
-
-    INDEXES = {
-        "上证指数": "sh000001",
-        "沪深300": "sh000300",
-        "中证500": "sh000905",
-        "中证1000": "sh000852",
-        "创业板指": "sz399006",
-        "科创50": "sh000688",
-        "中证红利": "sh000922",
-    }
-
-    DAY_CHANGES = ["前一日", "前两日", "前三日"]
-    PERIODS = ["近1周", "近1月", "近3月", "近6月", "近1年", "近3年"]
-    PERIOD_DAYS = [5, 21, 63, 126, 252, 756]
-    TREND_LABELS = ["近1月", "近3月", "近6月", "近1年"]
-    TREND_DAYS = [21, 63, 126, 252]
-
-    @st.cache_data(ttl=3600)
-    def get_index_data(code):
-        try:
-            df = ak.index_zh_daily_sina(symbol=code)
-        except Exception:
-            return pd.DataFrame()
-        if df is None or df.empty:
-            return pd.DataFrame()
-        df = df[["date", "close"]].copy()
-        df["date"] = pd.to_datetime(df["date"])
-        df["close"] = pd.to_numeric(df["close"], errors="coerce")
-        return df.dropna().sort_values("date").reset_index(drop=True)
-
-    def calc_change(df, n):
-        if len(df) <= n:
-            return np.nan
-        latest = df["close"].iloc[-1]
-        past = df["close"].iloc[-1 - n]
-        if past == 0 or pd.isna(past):
-            return np.nan
-        return (latest - past) / past * 100
-
-    def calc_recent_daily(df, k):
-        if len(df) < k + 1:
-            return np.nan
-        latest = df["close"].iloc[-1]
-        past = df["close"].iloc[-1 - k]
-        if past == 0 or pd.isna(past):
-            return np.nan
-        return (latest - past) / past * 100
-
-    def ref_color(val, cap=10.0):
-        if val is None or pd.isna(val):
-            return ""
-        v = max(min(float(val), cap), -cap)
-        intensity = abs(v) / cap
-        if v >= 0:
-            r = int(255 + (214 - 255) * intensity)
-            g = int(255 + (79 - 255) * intensity)
-            b = int(255 + (79 - 255) * intensity)
-        else:
-            r = int(255 + (80 - 255) * intensity)
-            g = int(255 + (170 - 255) * intensity)
-            b = int(255 + (120 - 255) * intensity)
-        text_color = "#ffffff" if intensity > 0.62 else "#222222"
-        return f"background-color: rgb({r},{g},{b}); color: {text_color}; font-weight: 500;"
-
-    def font_color_only(val):
-        if val is None or pd.isna(val):
-            return ""
-        if val > 0:
-            return f"color: {RED}; font-weight: 600;"
-        elif val < 0:
-            return f"color: {GREEN}; font-weight: 600;"
-        return "color: #666666; font-weight: 500;"
-
-    rows = []
-    spark_data = []
-    for name, code in INDEXES.items():
-        df = get_index_data(code)
-        if df.empty:
-            st.warning(f"{name}（{code}）未获取到数据。")
-            continue
-        latest = df["close"].iloc[-1]
-        row = {"指数": name, "最新收盘": round(latest, 2)}
-        for k, n in zip(DAY_CHANGES, [1, 2, 3]):
-            row[k] = calc_recent_daily(df, n)
-        for k, n in zip(PERIODS, PERIOD_DAYS):
-            row[k] = calc_change(df, n)
-        rows.append(row)
-        spark_data.append((name, df))
-
-    if not rows:
-        st.error("未获取到任何指数数据。")
-        return
-
-    df_all = pd.DataFrame(rows)
-
-    def build_style(df_raw):
-        styles = pd.DataFrame("", index=df_raw.index, columns=df_raw.columns)
-        for i in df_raw.index:
-            styles.at[i, "指数"] = "font-size: 12px; font-weight: 600;"
-            styles.at[i, "最新收盘"] = "font-weight: 500;"
-        for col in DAY_CHANGES:
-            for i in df_raw.index:
-                raw = df_raw.at[i, col]
-                if not pd.isna(raw):
-                    styles.at[i, col] = font_color_only(raw)
-        for col in PERIODS:
-            for i in df_raw.index:
-                raw = df_raw.at[i, col]
-                if pd.isna(raw):
-                    continue
-                cap = 10.0 if col in ["近1周", "近1月"] else (25.0 if col in ["近3月", "近6月"] else 60.0)
-                styles.at[i, col] = ref_color(raw, cap=cap)
-        return styles
-
-    fmt = {c: "{:.2f}%" for c in DAY_CHANGES + PERIODS}
-    styled = df_all.style.apply(lambda _: build_style(df_all), axis=None).format(fmt, na_rep="-")
-    st.dataframe(styled, use_container_width=True, hide_index=True, height=max(120, 60 + 38 * len(df_all)), key="index_table")
-
-    st.subheader("区间走势")
-    for name, df in spark_data:
-        st.markdown(f"**{name}**")
-        cols = st.columns(4)
-        for i, (days, label) in enumerate(zip(TREND_DAYS, TREND_LABELS)):
-            sub = df.tail(days)
-            if len(sub) >= 2:
-                chg = (sub["close"].iloc[-1] - sub["close"].iloc[0]) / sub["close"].iloc[0] * 100
-                line_color = RED if chg >= 0 else GREEN
-            else:
-                line_color = "#888888"
-            fig = go.Figure(go.Scatter(
-                x=sub["date"], y=sub["close"], mode="lines",
-                line=dict(width=1.6, color=line_color)
-            ))
-            fig.update_layout(
-                height=65, margin=dict(l=0, r=0, t=0, b=0),
-                xaxis=dict(visible=False), yaxis=dict(visible=False),
-                showlegend=False, plot_bgcolor="white", paper_bgcolor="white",
-            )
-            with cols[i]:
-                st.caption(label)
-                st.plotly_chart(fig, use_container_width=True, config={"displayModeBar": False})
-
-# =========================================================
-# 页面 2：场外基金持仓分析
+# 页面 1：场外基金持仓分析
 # =========================================================
 def render_fund_page():
     st.title("场外基金持仓分析")
@@ -659,8 +512,155 @@ def render_fund_page():
 
     st.caption("数据来源：AKShare（东方财富天天基金），仅供学习参考，不构成投资建议。")
 
+# =========================================================
+# 页面 2：指数监控
+# =========================================================
+def render_index_page():
+    st.title("指数监控面板")
+
+    INDEXES = {
+        "上证指数": "sh000001",
+        "沪深300": "sh000300",
+        "中证500": "sh000905",
+        "中证1000": "sh000852",
+        "创业板指": "sz399006",
+        "科创50": "sh000688",
+        "中证红利": "sh000922",
+    }
+
+    DAY_CHANGES = ["前一日", "前两日", "前三日"]
+    PERIODS = ["近1周", "近1月", "近3月", "近6月", "近1年", "近3年"]
+    PERIOD_DAYS = [5, 21, 63, 126, 252, 756]
+    TREND_LABELS = ["近1月", "近3月", "近6月", "近1年"]
+    TREND_DAYS = [21, 63, 126, 252]
+
+    @st.cache_data(ttl=3600)
+    def get_index_data(code):
+        try:
+            df = ak.index_zh_daily_sina(symbol=code)
+        except Exception:
+            return pd.DataFrame()
+        if df is None or df.empty:
+            return pd.DataFrame()
+        df = df[["date", "close"]].copy()
+        df["date"] = pd.to_datetime(df["date"])
+        df["close"] = pd.to_numeric(df["close"], errors="coerce")
+        return df.dropna().sort_values("date").reset_index(drop=True)
+
+    def calc_change(df, n):
+        if len(df) <= n:
+            return np.nan
+        latest = df["close"].iloc[-1]
+        past = df["close"].iloc[-1 - n]
+        if past == 0 or pd.isna(past):
+            return np.nan
+        return (latest - past) / past * 100
+
+    def calc_recent_daily(df, k):
+        if len(df) < k + 1:
+            return np.nan
+        latest = df["close"].iloc[-1]
+        past = df["close"].iloc[-1 - k]
+        if past == 0 or pd.isna(past):
+            return np.nan
+        return (latest - past) / past * 100
+
+    def ref_color(val, cap=10.0):
+        if val is None or pd.isna(val):
+            return ""
+        v = max(min(float(val), cap), -cap)
+        intensity = abs(v) / cap
+        if v >= 0:
+            r = int(255 + (214 - 255) * intensity)
+            g = int(255 + (79 - 255) * intensity)
+            b = int(255 + (79 - 255) * intensity)
+        else:
+            r = int(255 + (80 - 255) * intensity)
+            g = int(255 + (170 - 255) * intensity)
+            b = int(255 + (120 - 255) * intensity)
+        text_color = "#ffffff" if intensity > 0.62 else "#222222"
+        return f"background-color: rgb({r},{g},{b}); color: {text_color}; font-weight: 500;"
+
+    def font_color_only(val):
+        if val is None or pd.isna(val):
+            return ""
+        if val > 0:
+            return f"color: {RED}; font-weight: 600;"
+        elif val < 0:
+            return f"color: {GREEN}; font-weight: 600;"
+        return "color: #666666; font-weight: 500;"
+
+    rows = []
+    spark_data = []
+    for name, code in INDEXES.items():
+        df = get_index_data(code)
+        if df.empty:
+            st.warning(f"{name}（{code}）未获取到数据。")
+            continue
+        latest = df["close"].iloc[-1]
+        row = {"指数": name, "最新收盘": round(latest, 2)}
+        for k, n in zip(DAY_CHANGES, [1, 2, 3]):
+            row[k] = calc_recent_daily(df, n)
+        for k, n in zip(PERIODS, PERIOD_DAYS):
+            row[k] = calc_change(df, n)
+        rows.append(row)
+        spark_data.append((name, df))
+
+    if not rows:
+        st.error("未获取到任何指数数据。")
+        return
+
+    df_all = pd.DataFrame(rows)
+
+    def build_style(df_raw):
+        styles = pd.DataFrame("", index=df_raw.index, columns=df_raw.columns)
+        for i in df_raw.index:
+            styles.at[i, "指数"] = "font-size: 12px; font-weight: 600;"
+            styles.at[i, "最新收盘"] = "font-weight: 500;"
+        for col in DAY_CHANGES:
+            for i in df_raw.index:
+                raw = df_raw.at[i, col]
+                if not pd.isna(raw):
+                    styles.at[i, col] = font_color_only(raw)
+        for col in PERIODS:
+            for i in df_raw.index:
+                raw = df_raw.at[i, col]
+                if pd.isna(raw):
+                    continue
+                cap = 10.0 if col in ["近1周", "近1月"] else (25.0 if col in ["近3月", "近6月"] else 60.0)
+                styles.at[i, col] = ref_color(raw, cap=cap)
+        return styles
+
+    fmt = {c: "{:.2f}%" for c in DAY_CHANGES + PERIODS}
+    styled = df_all.style.apply(lambda _: build_style(df_all), axis=None).format(fmt, na_rep="-")
+    st.dataframe(styled, use_container_width=True, hide_index=True, height=max(120, 60 + 38 * len(df_all)), key="index_table")
+
+    st.subheader("区间走势")
+    for name, df in spark_data:
+        st.markdown(f"**{name}**")
+        cols = st.columns(4)
+        for i, (days, label) in enumerate(zip(TREND_DAYS, TREND_LABELS)):
+            sub = df.tail(days)
+            if len(sub) >= 2:
+                chg = (sub["close"].iloc[-1] - sub["close"].iloc[0]) / sub["close"].iloc[0] * 100
+                line_color = RED if chg >= 0 else GREEN
+            else:
+                line_color = "#888888"
+            fig = go.Figure(go.Scatter(
+                x=sub["date"], y=sub["close"], mode="lines",
+                line=dict(width=1.6, color=line_color)
+            ))
+            fig.update_layout(
+                height=65, margin=dict(l=0, r=0, t=0, b=0),
+                xaxis=dict(visible=False), yaxis=dict(visible=False),
+                showlegend=False, plot_bgcolor="white", paper_bgcolor="white",
+            )
+            with cols[i]:
+                st.caption(label)
+                st.plotly_chart(fig, use_container_width=True, config={"displayModeBar": False})
+
 # ========== 渲染 ==========
-if page == "指数监控":
-    render_index_page()
-else:
+if page == "场外基金持仓分析":
     render_fund_page()
+else:
+    render_index_page()
