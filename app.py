@@ -13,14 +13,13 @@ RED = "#b22222"
 GREEN = "#2e8b57"
 STATE_FILE = "portfolio_inputs.json"
 
-# 手机端：仅表格缩放 0.9，板块图保持原宽
+# 手机端：表格横向滚动，不缩放
 st.markdown(
     """
     <style>
     @media (max-width: 768px) {
         [data-testid="stDataFrame"] {
             overflow-x: auto !important;
-            zoom: 0.9;
         }
         [data-testid="stDataFrame"] > div {
             min-width: 800px;
@@ -77,7 +76,7 @@ def render_fund_page():
     }
 
     DAY_CHANGES = ["前一日", "前两日", "前三日"]
-    PERIODS = ["近1月", "近3月", "近6月", "近1年"]
+    PERIODS = ["近1周", "近1月", "近3月", "近6月", "近1年"]
 
     @st.cache_data(ttl=3600)
     def get_fund_nav(code):
@@ -236,14 +235,15 @@ def render_fund_page():
             r = rank_df[rank_df["基金代码"] == code]
             if not r.empty:
                 r = r.iloc[0]
+                row["近1周"] = pd.to_numeric(r.get("近1周"), errors="coerce")
                 row["近1月"] = pd.to_numeric(r.get("近1月"), errors="coerce")
                 row["近3月"] = pd.to_numeric(r.get("近3月"), errors="coerce")
                 row["近6月"] = pd.to_numeric(r.get("近6月"), errors="coerce")
                 row["近1年"] = pd.to_numeric(r.get("近1年"), errors="coerce")
             else:
-                row["近1月"] = row["近3月"] = row["近6月"] = row["近1年"] = np.nan
+                row["近1周"] = row["近1月"] = row["近3月"] = row["近6月"] = row["近1年"] = np.nan
         else:
-            row["近1月"] = row["近3月"] = row["近6月"] = row["近1年"] = np.nan
+            row["近1周"] = row["近1月"] = row["近3月"] = row["近6月"] = row["近1年"] = np.nan
 
         row["低点涨幅"] = calc_from_low(latest_nav, low_nav)
         rows.append(row)
@@ -264,7 +264,7 @@ def render_fund_page():
     COLS = [
         "基金", "所属板块", "权重", "板块权重", "计划买入", "买入进度", "买入金额", "持仓金额", "持有收益", "持有收益率",
         "前一日", "前两日", "前三日",
-        "近1月", "近3月", "近6月", "近1年",
+        "近1周", "近1月", "近3月", "近6月", "近1年",
         "低点涨幅", "买入占比", "持仓占比"
     ]
     df_all = df_all[COLS]
@@ -311,7 +311,7 @@ def render_fund_page():
         styles = pd.DataFrame("", index=df_raw.index, columns=df_raw.columns)
         for i in df_raw.index:
             if "基金" in df_raw.columns:
-                styles.at[i, "基金"] = "font-size: 12px; font-weight: 600;"
+                styles.at[i, "基金"] = "font-size: 12px; font-weight: normal;"
             if "所属板块" in df_raw.columns:
                 styles.at[i, "所属板块"] = "color:#444; font-weight:500;"
             if "权重" in df_raw.columns:
@@ -353,7 +353,13 @@ def render_fund_page():
                     raw = df_raw.at[i, col]
                     if pd.isna(raw):
                         continue
-                    cap = 10.0 if col == "近1月" else (25.0 if col in ["近3月", "近6月"] else 60.0)
+                    # 近1周与近1月同档
+                    if col in ["近1周", "近1月"]:
+                        cap = 10.0
+                    elif col in ["近3月", "近6月"]:
+                        cap = 25.0
+                    else:
+                        cap = 60.0
                     styles.at[i, col] = ref_color(raw, cap=cap)
 
         for col in ["买入占比", "持仓占比"]:
@@ -375,6 +381,7 @@ def render_fund_page():
         "前一日": "{:.2f}%",
         "前两日": "{:.2f}%",
         "前三日": "{:.2f}%",
+        "近1周": "{:.2f}%",
         "近1月": "{:.2f}%",
         "近3月": "{:.2f}%",
         "近6月": "{:.2f}%",
@@ -434,15 +441,6 @@ def render_fund_page():
                 yaxis_title="",
             )
             st.plotly_chart(fig_bar, use_container_width=True, config={"displayModeBar": False})
-
-        st.dataframe(
-            sec_df[["所属板块", "持仓金额", "占比"]].style.format(
-                {"持仓金额": "{:,.2f}", "占比": "{:.0f}%"},
-                na_rep="-"
-            ),
-            use_container_width=True,
-            hide_index=True,
-        )
 
     with st.expander("持仓成本、权重与低点净值设置（点击展开/收起）", expanded=True):
         st.number_input(
