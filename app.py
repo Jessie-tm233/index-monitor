@@ -13,19 +13,20 @@ RED = "#b22222"
 GREEN = "#2e8b57"
 STATE_FILE = "portfolio_inputs.json"
 
-# 手机端：页面缩放 0.9，表格横向滚动，避免撑到无法缩小
+# 手机端：仅表格缩放 0.9，板块图保持原宽
 st.markdown(
     """
     <style>
     @media (max-width: 768px) {
-        html, body, [data-testid="stAppViewContainer"] {
-            zoom: 0.9;
-        }
         [data-testid="stDataFrame"] {
             overflow-x: auto !important;
+            zoom: 0.9;
         }
         [data-testid="stDataFrame"] > div {
-            min-width: 900px;
+            min-width: 800px;
+        }
+        [data-testid="stPlotlyChart"] {
+            width: 100% !important;
         }
     }
     </style>
