@@ -320,10 +320,11 @@ def render_fund_portfolio():
     selected = st.multiselect("按所属板块筛选（不选=全部）", options=sectors, default=[])
     view = disp[disp["所属板块"].isin(selected)].reset_index(drop=True) if selected else disp.reset_index(drop=True)
 
+    hide_options = ["板块权重", "权重", "计划买入", "买入进度", "买入金额", "持仓金额", "持有收益"]
     hide_cols = st.multiselect(
         "隐藏列（可多选）",
-        options=["板块权重", "权重", "计划买入", "买入进度", "买入金额", "持仓金额", "持有收益"],
-        default=[],
+        options=hide_options,
+        default=hide_options,
         placeholder="选择要隐藏的列..."
     )
     if hide_cols:
