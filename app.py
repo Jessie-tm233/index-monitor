@@ -13,7 +13,12 @@ RED = "#b22222"
 GREEN = "#2e8b57"
 STATE_FILE = "portfolio_inputs.json"
 
-# 手机端：表格横向滚动；字号整体减小两号；标题只比正文大两号；饼图柔和配色
+PIE_COLORS = [
+    "#4E79A7", "#F28E2B", "#E15759", "#76B7B2", "#59A14F",
+    "#EDC948", "#B07AA1", "#FF9DA7", "#9C755F", "#BAB0AC",
+    "#86BCB6", "#F1CE63", "#D37295", "#A0CBE8", "#FFBE7D"
+]
+
 st.markdown(
     """
     <style>
@@ -27,11 +32,9 @@ st.markdown(
         [data-testid="stPlotlyChart"] {
             width: 100% !important;
         }
-        /* 手机端字号减小两号 */
         html, body, .stMarkdown, .stText, .stCaption, label, input, textarea, select, button {
             font-size: 12px !important;
         }
-        /* 标题只比正文大两号 */
         h1, h2, h3 {
             font-size: 14px !important;
             line-height: 1.3 !important;
@@ -42,161 +45,164 @@ st.markdown(
     unsafe_allow_html=True
 )
 
-page = st.sidebar.radio("页面", ["场外基金持仓分析", "指数监控"], index=0)
+page = st.sidebar.radio(
+    "页面",
+    ["场外基金持仓分析", "场外基金看板", "指数监控"],
+    index=0
+)
 
-# 饼图柔和配色
-PIE_COLORS = [
-    "#4E79A7", "#F28E2B", "#E15759", "#76B7B2", "#59A14F",
-    "#EDC948", "#B07AA1", "#FF9DA7", "#9C755F", "#BAB0AC",
-    "#86BCB6", "#F1CE63", "#D37295", "#A0CBE8", "#FFBE7D"
-]
+FUNDS_PORTFOLIO = {
+    "025500": ("东方阿尔法科技智选混合C", "存储"),
+    "017811": ("东方人工智能主题混合C", "半设"),
+    "021528": ("财通成长优选混合C", "创业"),
+    "018483": ("鹏华创业板50ETF联接C", "创业"),
+    "024701": ("嘉实中证港股通创新药ETF联接C", "创新药"),
+    "018384": ("招商上证综合指数增强C", "上证综指"),
+    "018816": ("方正富邦核心优势混合C", "存储"),
+    "022502": ("国泰黄金ETF联接E", "黄金"),
+    "000218": ("国泰黄金ETF联接A", "黄金"),
+    "002207": ("前海开源金银珠宝混合C", "黄金"),
+    "012603": ("富安达富利纯债C", "纯债"),
+    "006432": ("汇安鼎利纯债C", "纯债"),
+    "003227": ("中信保诚稳健债券C", "纯债"),
+    "006185": ("格林泓鑫纯债C", "纯债"),
+}
+
+FUNDS_BOARD = dict(FUNDS_PORTFOLIO)
+FUNDS_BOARD.update({
+    "024418": ("华夏上证科创板半导体材料", "半设"),
+    "024975": ("华泰柏瑞上证科创板半导体", "半设"),
+    "025687": ("国泰半导体制造精选混合发", "半设"),
+})
+
+HOLDINGS = {
+    "025500": (54274.23, 1.6303),
+    "017811": (47565.21, 3.4344),
+    "021528": (4223.82, 3.7595),
+    "018483": (2858.09, 1.5135),
+    "024701": (47419.52, 0.8424),
+    "018384": (1986.03, 1.2570),
+    "018816": (9931.58, 1.8793),
+    "022502": (6860.86, 3.5459),
+    "000218": (7400.00, 3.4130),
+    "002207": (1134.75, 3.1874),
+    "012603": (0.0, 1.0),
+    "006432": (0.0, 1.0),
+    "003227": (0.0, 1.0),
+    "006185": (0.0, 1.0),
+}
+
+DAY_CHANGES = ["前一日", "前两日", "前三日"]
+PERIODS = ["近1周", "近1月", "近3月", "近6月", "近1年"]
+
+@st.cache_data(ttl=3600)
+def get_fund_nav(code):
+    try:
+        df = ak.fund_open_fund_info_em(symbol=code, indicator="单位净值走势")
+    except Exception:
+        return pd.DataFrame()
+    if df is None or df.empty:
+        return pd.DataFrame()
+    cols = list(df.columns)
+    date_col = "净值日期" if "净值日期" in cols else cols[0]
+    nav_col = "单位净值" if "单位净值" in cols else cols[1]
+    rate_col = "日增长率" if "日增长率" in cols else None
+    out = pd.DataFrame()
+    out["date"] = pd.to_datetime(df[date_col])
+    out["nav"] = pd.to_numeric(df[nav_col], errors="coerce")
+    out["daily_rate"] = pd.to_numeric(df[rate_col], errors="coerce") if rate_col else np.nan
+    out = out.dropna(subset=["date", "nav"]).sort_values("date").reset_index(drop=True)
+    if out["daily_rate"].isna().all():
+        out["daily_rate"] = out["nav"].pct_change() * 100
+    return out
+
+@st.cache_data(ttl=3600)
+def get_fund_rank():
+    try:
+        df = ak.fund_open_fund_rank_em(symbol="全部")
+    except Exception:
+        return pd.DataFrame()
+    if df is None or df.empty:
+        return pd.DataFrame()
+    return df
+
+def calc_recent_daily(df, k):
+    if len(df) < k:
+        return np.nan
+    val = df["daily_rate"].iloc[-k]
+    return float(val) if not pd.isna(val) else np.nan
+
+def calc_from_low(latest_nav, low_nav):
+    if low_nav is None or pd.isna(low_nav) or low_nav == 0:
+        return np.nan
+    return (latest_nav - low_nav) / low_nav * 100
+
+def ref_color(val, cap=10.0):
+    if val is None or pd.isna(val):
+        return ""
+    v = max(min(float(val), cap), -cap)
+    intensity = abs(v) / cap
+    if v >= 0:
+        r = int(255 + (214 - 255) * intensity)
+        g = int(255 + (79 - 255) * intensity)
+        b = int(255 + (79 - 255) * intensity)
+    else:
+        r = int(255 + (80 - 255) * intensity)
+        g = int(255 + (170 - 255) * intensity)
+        b = int(255 + (120 - 255) * intensity)
+    text_color = "#ffffff" if intensity > 0.62 else "#222222"
+    return f"background-color: rgb({r},{g},{b}); color: {text_color}; font-weight: 500;"
+
+def font_color_only(val):
+    if val is None or pd.isna(val):
+        return ""
+    if val > 0:
+        return f"color: {RED}; font-weight: 600;"
+    elif val < 0:
+        return f"color: {GREEN}; font-weight: 600;"
+    return "color: #666666; font-weight: 500;"
+
+def ratio_bar(val, cap=50.0):
+    if val is None or pd.isna(val):
+        return ""
+    v = max(min(float(val), cap), 0.0)
+    pct = v / cap * 100
+    return (
+        f"background: linear-gradient(90deg, rgba(178,34,34,0.35) {pct:.1f}%, transparent {pct:.1f}%);"
+        "font-weight: 600;"
+    )
+
+def load_state():
+    if os.path.exists(STATE_FILE):
+        try:
+            with open(STATE_FILE, "r", encoding="utf-8") as f:
+                return json.load(f)
+        except Exception:
+            pass
+    return {}
+
+def save_state(data):
+    try:
+        with open(STATE_FILE, "w", encoding="utf-8") as f:
+            json.dump(data, f, ensure_ascii=False, indent=2)
+    except Exception:
+        pass
 
 # =========================================================
 # 页面 1：场外基金持仓分析
 # =========================================================
-def render_fund_page():
+def render_fund_portfolio():
     st.title("场外基金持仓分析")
 
-    FUNDS = {
-        "025500": ("东方阿尔法科技智选混合C", "存储"),
-        "017811": ("东方人工智能主题混合C", "半设"),
-        "021528": ("财通成长优选混合C", "创业"),
-        "018483": ("鹏华创业板50ETF联接C", "创业"),
-        "024701": ("嘉实中证港股通创新药ETF联接C", "创新药"),
-        "018384": ("招商上证综合指数增强C", "上证综指"),
-        "018816": ("方正富邦核心优势混合C", "存储"),
-        "022502": ("国泰黄金ETF联接E", "黄金"),
-        "000218": ("国泰黄金ETF联接A", "黄金"),
-        "002207": ("前海开源金银珠宝混合C", "黄金"),
-        "012603": ("富安达富利纯债C", "纯债"),
-        "006432": ("汇安鼎利纯债C", "纯债"),
-        "003227": ("中信保诚稳健债券C", "纯债"),
-        "006185": ("格林泓鑫纯债C", "纯债"),
-    }
-
-    HOLDINGS = {
-        "025500": (54274.23, 1.6303),
-        "017811": (47565.21, 3.4344),
-        "021528": (4223.82, 3.7595),
-        "018483": (2858.09, 1.5135),
-        "024701": (47419.52, 0.8424),
-        "018384": (1986.03, 1.2570),
-        "018816": (9931.58, 1.8793),
-        "022502": (6860.86, 3.5459),
-        "000218": (7400.00, 3.4130),
-        "002207": (1134.75, 3.1874),
-        "012603": (0.0, 1.0),
-        "006432": (0.0, 1.0),
-        "003227": (0.0, 1.0),
-        "006185": (0.0, 1.0),
-    }
-
-    DAY_CHANGES = ["前一日", "前两日", "前三日"]
-    PERIODS = ["近1周", "近1月", "近3月", "近6月", "近1年"]
-
-    @st.cache_data(ttl=3600)
-    def get_fund_nav(code):
-        try:
-            df = ak.fund_open_fund_info_em(symbol=code, indicator="单位净值走势")
-        except Exception:
-            return pd.DataFrame()
-        if df is None or df.empty:
-            return pd.DataFrame()
-        cols = list(df.columns)
-        date_col = "净值日期" if "净值日期" in cols else cols[0]
-        nav_col = "单位净值" if "单位净值" in cols else cols[1]
-        rate_col = "日增长率" if "日增长率" in cols else None
-        out = pd.DataFrame()
-        out["date"] = pd.to_datetime(df[date_col])
-        out["nav"] = pd.to_numeric(df[nav_col], errors="coerce")
-        out["daily_rate"] = pd.to_numeric(df[rate_col], errors="coerce") if rate_col else np.nan
-        out = out.dropna(subset=["date", "nav"]).sort_values("date").reset_index(drop=True)
-        if out["daily_rate"].isna().all():
-            out["daily_rate"] = out["nav"].pct_change() * 100
-        return out
-
-    @st.cache_data(ttl=3600)
-    def get_fund_rank():
-        try:
-            df = ak.fund_open_fund_rank_em(symbol="全部")
-        except Exception:
-            return pd.DataFrame()
-        if df is None or df.empty:
-            return pd.DataFrame()
-        return df
-
-    def calc_recent_daily(df, k):
-        if len(df) < k:
-            return np.nan
-        val = df["daily_rate"].iloc[-k]
-        return float(val) if not pd.isna(val) else np.nan
-
-    def calc_from_low(latest_nav, low_nav):
-        if low_nav is None or pd.isna(low_nav) or low_nav == 0:
-            return np.nan
-        return (latest_nav - low_nav) / low_nav * 100
-
-    def ref_color(val, cap=10.0):
-        if val is None or pd.isna(val):
-            return ""
-        v = max(min(float(val), cap), -cap)
-        intensity = abs(v) / cap
-        if v >= 0:
-            r = int(255 + (214 - 255) * intensity)
-            g = int(255 + (79 - 255) * intensity)
-            b = int(255 + (79 - 255) * intensity)
-        else:
-            r = int(255 + (80 - 255) * intensity)
-            g = int(255 + (170 - 255) * intensity)
-            b = int(255 + (120 - 255) * intensity)
-        text_color = "#ffffff" if intensity > 0.62 else "#222222"
-        return f"background-color: rgb({r},{g},{b}); color: {text_color}; font-weight: 500;"
-
-    def font_color_only(val):
-        if val is None or pd.isna(val):
-            return ""
-        if val > 0:
-            return f"color: {RED}; font-weight: 600;"
-        elif val < 0:
-            return f"color: {GREEN}; font-weight: 600;"
-        return "color: #666666; font-weight: 500;"
-
-    def ratio_bar(val, cap=50.0):
-        if val is None or pd.isna(val):
-            return ""
-        v = max(min(float(val), cap), 0.0)
-        pct = v / cap * 100
-        return (
-            f"background: linear-gradient(90deg, rgba(178,34,34,0.35) {pct:.1f}%, transparent {pct:.1f}%);"
-            "font-weight: 600;"
-        )
-
-    def load_state():
-        if os.path.exists(STATE_FILE):
-            try:
-                with open(STATE_FILE, "r", encoding="utf-8") as f:
-                    return json.load(f)
-            except Exception:
-                pass
-        return {}
-
-    def save_state(data):
-        try:
-            with open(STATE_FILE, "w", encoding="utf-8") as f:
-                json.dump(data, f, ensure_ascii=False, indent=2)
-        except Exception:
-            pass
-
     saved = load_state()
-
     if "weights" not in st.session_state:
-        st.session_state.weights = {code: float(saved.get("weights", {}).get(code, 0.0)) for code in FUNDS}
+        st.session_state.weights = {code: float(saved.get("weights", {}).get(code, 0.0)) for code in FUNDS_PORTFOLIO}
     if "cost_navs" not in st.session_state:
-        st.session_state.cost_navs = {code: float(saved.get("cost_navs", {}).get(code, HOLDINGS.get(code, (0.0, 1.0))[1])) for code in FUNDS}
+        st.session_state.cost_navs = {code: float(saved.get("cost_navs", {}).get(code, HOLDINGS.get(code, (0.0, 1.0))[1])) for code in FUNDS_PORTFOLIO}
     if "buy_amounts" not in st.session_state:
-        st.session_state.buy_amounts = {code: float(saved.get("buy_amounts", {}).get(code, HOLDINGS.get(code, (0.0, 1.0))[0])) for code in FUNDS}
+        st.session_state.buy_amounts = {code: float(saved.get("buy_amounts", {}).get(code, HOLDINGS.get(code, (0.0, 1.0))[0])) for code in FUNDS_PORTFOLIO}
     if "low_navs" not in st.session_state:
-        st.session_state.low_navs = {code: saved.get("low_navs", {}).get(code) for code in FUNDS}
+        st.session_state.low_navs = {code: saved.get("low_navs", {}).get(code) for code in FUNDS_PORTFOLIO}
     if "plan_total_wan" not in st.session_state:
         st.session_state.plan_total_wan = float(saved.get("plan_total_wan", 0.0))
 
@@ -213,7 +219,7 @@ def render_fund_page():
     rank_df = get_fund_rank()
 
     rows = []
-    for code, (name, sector) in FUNDS.items():
+    for code, (name, sector) in FUNDS_PORTFOLIO.items():
         df = get_fund_nav(code)
         if df.empty:
             st.warning(f"{name}（{code}）未获取到净值数据。")
@@ -488,7 +494,7 @@ def render_fund_page():
                 "权重": st.session_state.weights.get(code, 0.0),
                 "低点净值": st.session_state.low_navs.get(code),
             }
-            for code, (name, sector) in FUNDS.items()
+            for code, (name, sector) in FUNDS_PORTFOLIO.items()
         ])
         edited = st.data_editor(
             edit_df,
@@ -537,7 +543,136 @@ def render_fund_page():
     st.caption("数据来源：AKShare（东方财富天天基金），仅供学习参考，不构成投资建议。")
 
 # =========================================================
-# 页面 2：指数监控
+# 页面 2：场外基金看板（原 fund.py，带走势图）
+# =========================================================
+def render_fund_board():
+    st.title("场外基金看板（历史净值 + 区间走势）")
+
+    rank_df = get_fund_rank()
+
+    rows = []
+    spark_data = []
+    for code, (name, sector) in FUNDS_BOARD.items():
+        df = get_fund_nav(code)
+        if df.empty:
+            st.warning(f"{name}（{code}）未获取到净值数据。")
+            continue
+
+        row = {
+            "基金": f"{code} {name}",
+            "所属板块": sector,
+        }
+        for k, n in zip(DAY_CHANGES, [1, 2, 3]):
+            row[k] = calc_recent_daily(df, n)
+
+        if not rank_df.empty and "基金代码" in rank_df.columns:
+            r = rank_df[rank_df["基金代码"] == code]
+            if not r.empty:
+                r = r.iloc[0]
+                row["近1周"] = pd.to_numeric(r.get("近1周"), errors="coerce")
+                row["近1月"] = pd.to_numeric(r.get("近1月"), errors="coerce")
+                row["近3月"] = pd.to_numeric(r.get("近3月"), errors="coerce")
+                row["近6月"] = pd.to_numeric(r.get("近6月"), errors="coerce")
+                row["近1年"] = pd.to_numeric(r.get("近1年"), errors="coerce")
+            else:
+                row["近1周"] = row["近1月"] = row["近3月"] = row["近6月"] = row["近1年"] = np.nan
+        else:
+            row["近1周"] = row["近1月"] = row["近3月"] = row["近6月"] = row["近1年"] = np.nan
+
+        rows.append(row)
+        spark_data.append((code, name, sector, df))
+
+    if not rows:
+        st.error("未获取到任何基金净值数据。")
+        return
+
+    df_all = pd.DataFrame(rows)
+
+    sectors = sorted(df_all["所属板块"].dropna().unique().tolist())
+    selected = st.multiselect("按所属板块筛选（不选=全部）", options=sectors, default=[], key="board_sector_filter")
+    view = df_all[df_all["所属板块"].isin(selected)].reset_index(drop=True) if selected else df_all.reset_index(drop=True)
+
+    if selected:
+        spark_view = [x for x in spark_data if x[2] in selected]
+    else:
+        spark_view = spark_data
+
+    def build_style(df_raw):
+        styles = pd.DataFrame("", index=df_raw.index, columns=df_raw.columns)
+        for i in df_raw.index:
+            if "基金" in df_raw.columns:
+                styles.at[i, "基金"] = "font-size: 12px; font-weight: normal;"
+            if "所属板块" in df_raw.columns:
+                styles.at[i, "所属板块"] = "color:#444; font-weight:500;"
+        for col in DAY_CHANGES:
+            if col in df_raw.columns:
+                for i in df_raw.index:
+                    raw = df_raw.at[i, col]
+                    if not pd.isna(raw):
+                        styles.at[i, col] = font_color_only(raw)
+        for col in PERIODS:
+            if col in df_raw.columns:
+                for i in df_raw.index:
+                    raw = df_raw.at[i, col]
+                    if pd.isna(raw):
+                        continue
+                    if col in ["近1周", "近1月"]:
+                        cap = 10.0
+                    elif col in ["近3月", "近6月"]:
+                        cap = 25.0
+                    else:
+                        cap = 60.0
+                    styles.at[i, col] = ref_color(raw, cap=cap)
+        return styles
+
+    fmt = {
+        "前一日": "{:.2f}%",
+        "前两日": "{:.2f}%",
+        "前三日": "{:.2f}%",
+        "近1周": "{:.2f}%",
+        "近1月": "{:.2f}%",
+        "近3月": "{:.2f}%",
+        "近6月": "{:.2f}%",
+        "近1年": "{:.2f}%",
+    }
+
+    styled = view.style.apply(lambda _: build_style(view), axis=None).format(fmt, na_rep="-")
+    st.dataframe(
+        styled,
+        use_container_width=True,
+        hide_index=True,
+        height=max(120, 60 + 38 * len(view)),
+        key="fund_board_table"
+    )
+
+    st.subheader("区间走势（每只基金含近1周 / 近1月 / 近3月 / 近6月 / 近1年）")
+    for code, name, sector, df in spark_view:
+        st.markdown(f"**{code} {name}**　`{sector}`")
+        cols = st.columns(4)
+        for i, days in enumerate([21, 63, 126, 252]):
+            sub = df.tail(days)
+            if len(sub) >= 2:
+                chg = (sub["nav"].iloc[-1] - sub["nav"].iloc[0]) / sub["nav"].iloc[0] * 100
+                line_color = RED if chg >= 0 else GREEN
+            else:
+                line_color = "#888888"
+            fig = go.Figure(go.Scatter(
+                x=sub["date"], y=sub["nav"], mode="lines",
+                line=dict(width=1.6, color=line_color)
+            ))
+            fig.update_layout(
+                height=65, margin=dict(l=0, r=0, t=0, b=0),
+                xaxis=dict(visible=False), yaxis=dict(visible=False),
+                showlegend=False, plot_bgcolor="white", paper_bgcolor="white",
+            )
+            with cols[i]:
+                st.caption(["近1月", "近3月", "近6月", "近1年"][i])
+                st.plotly_chart(fig, use_container_width=True, config={"displayModeBar": False})
+
+    st.caption("数据来源：AKShare（东方财富天天基金），仅供学习参考，不构成投资建议。")
+
+# =========================================================
+# 页面 3：指数监控
 # =========================================================
 def render_index_page():
     st.title("指数监控面板")
@@ -552,9 +687,9 @@ def render_index_page():
         "中证红利": "sh000922",
     }
 
-    DAY_CHANGES = ["前一日", "前两日", "前三日"]
-    PERIODS = ["近1周", "近1月", "近3月", "近6月", "近1年", "近3年"]
-    PERIOD_DAYS = [5, 21, 63, 126, 252, 756]
+    IDX_DAY = ["前一日", "前两日", "前三日"]
+    IDX_PERIODS = ["近1周", "近1月", "近3月", "近6月", "近1年", "近3年"]
+    IDX_PERIOD_DAYS = [5, 21, 63, 126, 252, 756]
     TREND_LABELS = ["近1月", "近3月", "近6月", "近1年"]
     TREND_DAYS = [21, 63, 126, 252]
 
@@ -580,7 +715,7 @@ def render_index_page():
             return np.nan
         return (latest - past) / past * 100
 
-    def calc_recent_daily(df, k):
+    def calc_recent(df, k):
         if len(df) < k + 1:
             return np.nan
         latest = df["close"].iloc[-1]
@@ -588,31 +723,6 @@ def render_index_page():
         if past == 0 or pd.isna(past):
             return np.nan
         return (latest - past) / past * 100
-
-    def ref_color(val, cap=10.0):
-        if val is None or pd.isna(val):
-            return ""
-        v = max(min(float(val), cap), -cap)
-        intensity = abs(v) / cap
-        if v >= 0:
-            r = int(255 + (214 - 255) * intensity)
-            g = int(255 + (79 - 255) * intensity)
-            b = int(255 + (79 - 255) * intensity)
-        else:
-            r = int(255 + (80 - 255) * intensity)
-            g = int(255 + (170 - 255) * intensity)
-            b = int(255 + (120 - 255) * intensity)
-        text_color = "#ffffff" if intensity > 0.62 else "#222222"
-        return f"background-color: rgb({r},{g},{b}); color: {text_color}; font-weight: 500;"
-
-    def font_color_only(val):
-        if val is None or pd.isna(val):
-            return ""
-        if val > 0:
-            return f"color: {RED}; font-weight: 600;"
-        elif val < 0:
-            return f"color: {GREEN}; font-weight: 600;"
-        return "color: #666666; font-weight: 500;"
 
     rows = []
     spark_data = []
@@ -623,9 +733,9 @@ def render_index_page():
             continue
         latest = df["close"].iloc[-1]
         row = {"指数": name, "最新收盘": round(latest, 2)}
-        for k, n in zip(DAY_CHANGES, [1, 2, 3]):
-            row[k] = calc_recent_daily(df, n)
-        for k, n in zip(PERIODS, PERIOD_DAYS):
+        for k, n in zip(IDX_DAY, [1, 2, 3]):
+            row[k] = calc_recent(df, n)
+        for k, n in zip(IDX_PERIODS, IDX_PERIOD_DAYS):
             row[k] = calc_change(df, n)
         rows.append(row)
         spark_data.append((name, df))
@@ -641,12 +751,12 @@ def render_index_page():
         for i in df_raw.index:
             styles.at[i, "指数"] = "font-size: 12px; font-weight: 600;"
             styles.at[i, "最新收盘"] = "font-weight: 500;"
-        for col in DAY_CHANGES:
+        for col in IDX_DAY:
             for i in df_raw.index:
                 raw = df_raw.at[i, col]
                 if not pd.isna(raw):
                     styles.at[i, col] = font_color_only(raw)
-        for col in PERIODS:
+        for col in IDX_PERIODS:
             for i in df_raw.index:
                 raw = df_raw.at[i, col]
                 if pd.isna(raw):
@@ -655,7 +765,7 @@ def render_index_page():
                 styles.at[i, col] = ref_color(raw, cap=cap)
         return styles
 
-    fmt = {c: "{:.2f}%" for c in DAY_CHANGES + PERIODS}
+    fmt = {c: "{:.2f}%" for c in IDX_DAY + IDX_PERIODS}
     styled = df_all.style.apply(lambda _: build_style(df_all), axis=None).format(fmt, na_rep="-")
     st.dataframe(styled, use_container_width=True, hide_index=True, height=max(120, 60 + 38 * len(df_all)), key="index_table")
 
@@ -685,6 +795,8 @@ def render_index_page():
 
 # ========== 渲染 ==========
 if page == "场外基金持仓分析":
-    render_fund_page()
+    render_fund_portfolio()
+elif page == "场外基金看板":
+    render_fund_board()
 else:
     render_index_page()
