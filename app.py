@@ -9,12 +9,28 @@ from datetime import datetime
 
 st.set_page_config(layout="wide", page_title="投资看板")
 
-# ========== 公共配置 ==========
 RED = "#b22222"
 GREEN = "#2e8b57"
 STATE_FILE = "portfolio_inputs.json"
 
-# ========== 页面切换 ==========
+# 允许页面缩放 + 固定第一列样式
+st.markdown(
+    """
+    <style>
+    /* 允许缩放 */
+    meta[name="viewport"] { content: "width=device-width, initial-scale=1, maximum-scale=5, user-scalable=yes"; }
+    /* 固定表格第一列（作用于 st.dataframe 内部） */
+    [data-testid="stDataFrame"] div[role="grid"] > div > div:first-child {
+        position: sticky;
+        left: 0;
+        z-index: 2;
+        background: white;
+    }
+    </style>
+    """,
+    unsafe_allow_html=True
+)
+
 page = st.sidebar.radio("页面", ["指数监控", "场外基金持仓分析"])
 
 # =========================================================
@@ -120,7 +136,7 @@ def render_index_page():
     def build_style(df_raw):
         styles = pd.DataFrame("", index=df_raw.index, columns=df_raw.columns)
         for i in df_raw.index:
-            styles.at[i, "指数"] = "font-weight: 600;"
+            styles.at[i, "指数"] = "font-size: 12px; font-weight: 600;"
             styles.at[i, "最新收盘"] = "font-weight: 500;"
         for col in DAY_CHANGES:
             for i in df_raw.index:
@@ -138,7 +154,7 @@ def render_index_page():
 
     fmt = {c: "{:.2f}%" for c in DAY_CHANGES + PERIODS}
     styled = df_all.style.apply(lambda _: build_style(df_all), axis=None).format(fmt, na_rep="-")
-    st.dataframe(styled, use_container_width=True, hide_index=True, height=max(120, 60 + 38 * len(df_all)))
+    st.dataframe(styled, use_container_width=True, hide_index=True, height=max(120, 60 + 38 * len(df_all)), key="index_table")
 
     st.subheader("区间走势")
     for name, df in spark_data:
@@ -439,7 +455,7 @@ def render_fund_page():
         styles = pd.DataFrame("", index=df_raw.index, columns=df_raw.columns)
         for i in df_raw.index:
             if "基金" in df_raw.columns:
-                styles.at[i, "基金"] = "font-weight: 600;"
+                styles.at[i, "基金"] = "font-size: 12px; font-weight: 600;"
             if "所属板块" in df_raw.columns:
                 styles.at[i, "所属板块"] = "color:#444; font-weight:500;"
             if "权重" in df_raw.columns:
@@ -521,7 +537,7 @@ def render_fund_page():
         use_container_width=True,
         hide_index=True,
         height=table_height,
-        key="main_table"
+        key="fund_table"
     )
 
     st.subheader("持仓板块占比分析")
@@ -603,6 +619,8 @@ def render_fund_page():
             hide_index=True,
             disabled=["基金代码", "基金名称"],
             column_config={
+                "基金代码": st.column_config.TextColumn("基金代码", width="small"),
+                "基金名称": st.column_config.TextColumn("基金名称", width="medium"),
                 "买入金额": st.column_config.NumberColumn("买入金额", min_value=0.0, step=0.01, format="%.2f"),
                 "买入时净值": st.column_config.NumberColumn("买入时净值", min_value=0.0001, step=0.0001, format="%.4f"),
                 "权重": st.column_config.NumberColumn("权重", min_value=0.0, max_value=100.0, step=0.5, format="%.2f%%"),
