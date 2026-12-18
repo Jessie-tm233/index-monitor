@@ -13,7 +13,7 @@ RED = "#b22222"
 GREEN = "#2e8b57"
 STATE_FILE = "portfolio_inputs.json"
 
-# 手机端：表格横向滚动，不缩放
+# 手机端：表格横向滚动；字号整体减小两号；标题只比正文大两号；饼图柔和配色
 st.markdown(
     """
     <style>
@@ -27,6 +27,15 @@ st.markdown(
         [data-testid="stPlotlyChart"] {
             width: 100% !important;
         }
+        /* 手机端字号减小两号 */
+        html, body, .stMarkdown, .stText, .stCaption, label, input, textarea, select, button {
+            font-size: 12px !important;
+        }
+        /* 标题只比正文大两号 */
+        h1, h2, h3 {
+            font-size: 14px !important;
+            line-height: 1.3 !important;
+        }
     }
     </style>
     """,
@@ -34,6 +43,13 @@ st.markdown(
 )
 
 page = st.sidebar.radio("页面", ["场外基金持仓分析", "指数监控"], index=0)
+
+# 饼图柔和配色
+PIE_COLORS = [
+    "#4E79A7", "#F28E2B", "#E15759", "#76B7B2", "#59A14F",
+    "#EDC948", "#B07AA1", "#FF9DA7", "#9C755F", "#BAB0AC",
+    "#86BCB6", "#F1CE63", "#D37295", "#A0CBE8", "#FFBE7D"
+]
 
 # =========================================================
 # 页面 1：场外基金持仓分析
@@ -353,7 +369,6 @@ def render_fund_page():
                     raw = df_raw.at[i, col]
                     if pd.isna(raw):
                         continue
-                    # 近1周与近1月同档
                     if col in ["近1周", "近1月"]:
                         cap = 10.0
                     elif col in ["近3月", "近6月"]:
@@ -408,39 +423,47 @@ def render_fund_page():
     if total_hold <= 0:
         st.info("请先在下方编辑模块填入买入金额和买入时净值。")
     else:
-        sec_df = df_all[df_all["基金"] != "总计"].groupby("所属板块", as_index=False)["持仓金额"].sum()
-        sec_df = sec_df[sec_df["持仓金额"] > 0]
-        sec_df["占比"] = sec_df["持仓金额"] / sec_df["持仓金额"].sum() * 100
+        sec_hold = df_all[df_all["基金"] != "总计"].groupby("所属板块", as_index=False)["持仓金额"].sum()
+        sec_hold = sec_hold[sec_hold["持仓金额"] > 0]
+
+        sec_buy = df_all[df_all["基金"] != "总计"].groupby("所属板块", as_index=False)["买入金额"].sum()
+        sec_buy = sec_buy[sec_buy["买入金额"] > 0]
 
         col1, col2 = st.columns([1, 1])
+
         with col1:
             st.markdown("**板块持仓金额占比（饼图）**")
-            fig_pie = go.Figure(go.Pie(
-                labels=sec_df["所属板块"],
-                values=sec_df["持仓金额"],
+            fig_hold = go.Figure(go.Pie(
+                labels=sec_hold["所属板块"],
+                values=sec_hold["持仓金额"],
                 hole=0.45,
                 textinfo="label+percent",
+                marker=dict(colors=PIE_COLORS, line=dict(color="#ffffff", width=1.5)),
+                textfont=dict(size=12),
             ))
-            fig_pie.update_layout(height=380, margin=dict(l=10, r=10, t=10, b=10))
-            st.plotly_chart(fig_pie, use_container_width=True, config={"displayModeBar": False})
-
-        with col2:
-            st.markdown("**板块持仓金额（柱状图）**")
-            fig_bar = go.Figure(go.Bar(
-                x=sec_df["占比"],
-                y=sec_df["所属板块"],
-                orientation="h",
-                text=[f"{v:.1f}%" for v in sec_df["占比"]],
-                textposition="auto",
-                marker_color=RED,
-            ))
-            fig_bar.update_layout(
+            fig_hold.update_layout(
                 height=380,
                 margin=dict(l=10, r=10, t=10, b=10),
-                xaxis_title="占比(%)",
-                yaxis_title="",
+                legend=dict(orientation="h", y=-0.1, x=0.5, xanchor="center"),
             )
-            st.plotly_chart(fig_bar, use_container_width=True, config={"displayModeBar": False})
+            st.plotly_chart(fig_hold, use_container_width=True, config={"displayModeBar": False})
+
+        with col2:
+            st.markdown("**板块买入金额占比（饼图）**")
+            fig_buy = go.Figure(go.Pie(
+                labels=sec_buy["所属板块"],
+                values=sec_buy["买入金额"],
+                hole=0.45,
+                textinfo="label+percent",
+                marker=dict(colors=PIE_COLORS, line=dict(color="#ffffff", width=1.5)),
+                textfont=dict(size=12),
+            ))
+            fig_buy.update_layout(
+                height=380,
+                margin=dict(l=10, r=10, t=10, b=10),
+                legend=dict(orientation="h", y=-0.1, x=0.5, xanchor="center"),
+            )
+            st.plotly_chart(fig_buy, use_container_width=True, config={"displayModeBar": False})
 
     with st.expander("持仓成本、权重与低点净值设置（点击展开/收起）", expanded=True):
         st.number_input(
