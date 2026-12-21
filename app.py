@@ -92,7 +92,7 @@ HOLDINGS = {
     "006185": (0.0, 1.0),
 }
 
-DAY_CHANGES = ["前一日", "前两日", "前三日"]
+DAY_CHANGES = ["前一日", "前两日", "前三日", "前四日", "前五日"]
 PERIODS = ["近1周", "近1月", "近3月", "近6月", "近1年"]
 
 @st.cache_data(ttl=3600)
@@ -248,9 +248,8 @@ def render_fund_portfolio():
             "买入金额": buy_amt,
             "持仓金额": hold_amt,
             "持有收益": profit,
-            "持有收益率": profit_rate,
         }
-        for k, n in zip(DAY_CHANGES, [1, 2, 3]):
+        for k, n in zip(DAY_CHANGES, [1, 2, 3, 4, 5]):
             row[k] = calc_recent_daily(df, n)
 
         if not rank_df.empty and "基金代码" in rank_df.columns:
@@ -268,6 +267,7 @@ def render_fund_portfolio():
             row["近1周"] = row["近1月"] = row["近3月"] = row["近6月"] = row["近1年"] = np.nan
 
         row["低点涨幅"] = calc_from_low(latest_nav, low_nav)
+        row["持有收益率"] = profit_rate
         rows.append(row)
 
     if not rows:
@@ -284,10 +284,10 @@ def render_fund_portfolio():
     df_all["持仓占比"] = (df_all["持仓金额"] / total_hold * 100) if total_hold > 0 else 0.0
 
     COLS = [
-        "基金", "所属板块", "权重", "板块权重", "计划买入", "买入进度", "买入金额", "持仓金额", "持有收益", "持有收益率",
-        "前一日", "前两日", "前三日",
+        "基金", "所属板块", "权重", "板块权重", "计划买入", "买入进度", "买入金额", "持仓金额", "持有收益",
+        "前一日", "前两日", "前三日", "前四日", "前五日",
         "近1周", "近1月", "近3月", "近6月", "近1年",
-        "低点涨幅", "买入占比", "持仓占比"
+        "低点涨幅", "持有收益率", "买入占比", "持仓占比"
     ]
     df_all = df_all[COLS]
 
@@ -403,6 +403,8 @@ def render_fund_portfolio():
         "前一日": "{:.2f}%",
         "前两日": "{:.2f}%",
         "前三日": "{:.2f}%",
+        "前四日": "{:.2f}%",
+        "前五日": "{:.2f}%",
         "近1周": "{:.2f}%",
         "近1月": "{:.2f}%",
         "近3月": "{:.2f}%",
