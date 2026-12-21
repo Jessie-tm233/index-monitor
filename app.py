@@ -435,6 +435,7 @@ def render_fund_board():
         return
 
     df_all = pd.DataFrame(rows)
+    view = df_all.reset_index(drop=True)
 
     types = sorted(df_all["类型"].dropna().unique().tolist())
     selected_types = st.multiselect("按类型筛选（不选=全部）", options=types, default=[], key="board_type_filter")
@@ -443,7 +444,8 @@ def render_fund_board():
 
     sectors = sorted(df_all["所属板块"].dropna().unique().tolist())
     selected = st.multiselect("按所属板块筛选（不选=全部）", options=sectors, default=[], key="board_sector_filter")
-    view = df_all[df_all["所属板块"].isin(selected)].reset_index(drop=True) if selected else df_all.reset_index(drop=True)
+    if selected:
+        view = view[view["所属板块"].isin(selected)].reset_index(drop=True)
 
     fmt = {c: "{:.2f}%" for c in DAY_CHANGES + PERIODS}
     styled = view.style.apply(lambda _: build_fund_style(view, type_col="类型", hold_cols=False), axis=None).format(fmt, na_rep="-")
