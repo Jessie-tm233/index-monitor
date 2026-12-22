@@ -6,7 +6,7 @@ import plotly.graph_objects as go
 import json
 import os
 
-st.set_page_config(layout="wide", page_title="投资看板")
+st.set_page_config(layout="wide", page_title="财富硬来")
 
 RED, GREEN = "#b22222", "#2e8b57"
 STATE_FILE = "portfolio_inputs.json"
