@@ -264,7 +264,7 @@ def render_fund_portfolio():
         profit = hold_amt - buy_amt
         profit_rate = (profit / buy_amt * 100) if buy_amt > 0 else np.nan
         plan_buy_wan = plan_total_wan * plan_weight / 100.0
-        progress = (buy_amt / (plan_buy_wan * 10000.0) * 100.0) if plan_buy_wan > 0 else np.nan
+        progress = (buy_amt / plan_buy_wan  * 100.0) if plan_buy_wan > 0 else np.nan
 
         row = {
             "基金": f"{code} {name}", "所属板块": sector, "权重": plan_weight,
