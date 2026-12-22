@@ -28,11 +28,12 @@ st.markdown("""
 </style>
 """, unsafe_allow_html=True)
 
-page = st.sidebar.radio("页面", ["场外基金持仓分析", "场外基金看板", "指数监控"], index=0)
+page = st.sidebar.radio("页面", ["财富持仓分析", "自选财富看板", "指数监控"], index=0)
 
 FUNDS_PORTFOLIO = {
     "025500": ("东方阿尔法科技智选混合C", "存储"),
     "017811": ("东方人工智能主题混合C", "半设"),
+    "024418": ("华夏上证科创板半导体材料", "半设"),
     "021528": ("财通成长优选混合C", "创业"),
     "018483": ("鹏华创业板50ETF联接C", "创业"),
     "024701": ("嘉实中证港股通创新药ETF联接C", "创新药"),
@@ -65,6 +66,7 @@ FUNDS_BOARD = {
     "024418": ("华夏上证科创板半导体材料", "半设", "科技"),
     "024975": ("华泰柏瑞上证科创板半导体", "半设", "科技"),
     "025687": ("国泰半导体制造精选混合发", "半设", "科技"),
+    "020640": ("广发半导体设备ETF联接", "半设", "科技"),
     "011036": ("嘉实稀土", "稀土", "金属"),
     "025857": ("华夏中证电网设备", "电网设备", "能源"),
     "026266": ("广发储能电池", "储能", "能源"),
@@ -221,7 +223,7 @@ def fill_rank(row, rank_df, code):
 # 页面 1：场外基金持仓分析
 # =========================================================
 def render_fund_portfolio():
-    st.title("场外基金持仓分析")
+    st.title("财富持仓分析")
 
     saved = load_state()
     for key, default_fn in [
@@ -412,10 +414,10 @@ def render_fund_portfolio():
     st.caption("数据来源：AKShare（东方财富天天基金），仅供学习参考，不构成投资建议。")
 
 # =========================================================
-# 页面 2：场外基金看板
+# 页面 2：自选财富看板
 # =========================================================
 def render_fund_board():
-    st.title("场外基金看板")
+    st.title("自选财富看板")
     rank_df = get_fund_rank()
 
     rows = []
@@ -551,9 +553,9 @@ def render_index_page():
                 st.plotly_chart(fig, use_container_width=True, config={"displayModeBar": False})
 
 # ========== 渲染 ==========
-if page == "场外基金持仓分析":
+if page == "财富持仓分析":
     render_fund_portfolio()
-elif page == "场外基金看板":
+elif page == "自选财富看板":
     render_fund_board()
 else:
     render_index_page()
