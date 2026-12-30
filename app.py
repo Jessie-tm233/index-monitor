@@ -5,16 +5,23 @@ import numpy as np
 import plotly.graph_objects as go
 import json
 import os
+import base64
+import requests
 
 st.set_page_config(layout="wide", page_title="财富硬来")
 
 RED, GREEN = "#b22222", "#2e8b57"
-STATE_FILE = "portfolio_inputs.json"
 PIE_COLORS = [
     "#4E79A7", "#F28E2B", "#E15759", "#76B7B2", "#59A14F",
     "#EDC948", "#B07AA1", "#FF9DA7", "#9C755F", "#BAB0AC",
     "#86BCB6", "#F1CE63", "#D37295", "#A0CBE8", "#FFBE7D"
 ]
+
+# ========== GitHub 持久化配置 ==========
+GITHUB_TOKEN = st.secrets.get("GITHUB_TOKEN", "")
+GITHUB_REPO = st.secrets.get("GITHUB_REPO", "")
+GITHUB_BRANCH = st.secrets.get("GITHUB_BRANCH", "main")
+INPUT_FILE = st.secrets.get("INPUT_FILE", "portfolio_inputs.json")
 
 st.markdown("""
 <style>
@@ -143,19 +150,55 @@ def ratio_bar(val, cap=50.0):
     pct = max(min(float(val), cap), 0.0) / cap * 100
     return f"background: linear-gradient(90deg, rgba(178,34,34,0.35) {pct:.1f}%, transparent {pct:.1f}%); font-weight: 600;"
 
+# ========== GitHub 持久化 ==========
+def _github_headers():
+    return {
+        "Authorization": f"Bearer {GITHUB_TOKEN}",
+        "Accept": "application/vnd.github+json",
+        "X-GitHub-Api-Version": "2022-11-28",
+    }
+
 def load_state():
-    if os.path.exists(STATE_FILE):
-        try:
-            with open(STATE_FILE, "r", encoding="utf-8") as f:
-                return json.load(f)
-        except Exception:
-            pass
+    """从 GitHub 仓库读取 portfolio_inputs.json"""
+    if not GITHUB_TOKEN or not GITHUB_REPO:
+        return {}
+    url = f"https://api.github.com/repos/{GITHUB_REPO}/contents/{INPUT_FILE}"
+    try:
+        r = requests.get(url, headers=_github_headers(), params={"ref": GITHUB_BRANCH}, timeout=10)
+        if r.status_code == 200:
+            data = r.json()
+            content = base64.b64decode(data["content"]).decode("utf-8")
+            return json.loads(content)
+    except Exception:
+        pass
     return {}
 
 def save_state(data):
+    """把 portfolio_inputs.json 提交回 GitHub 仓库"""
+    if not GITHUB_TOKEN or not GITHUB_REPO:
+        return
+    url = f"https://api.github.com/repos/{GITHUB_REPO}/contents/{INPUT_FILE}"
+    content_str = json.dumps(data, ensure_ascii=False, indent=2)
+    content_b64 = base64.b64encode(content_str.encode("utf-8")).decode("utf-8")
+
+    sha = None
     try:
-        with open(STATE_FILE, "w", encoding="utf-8") as f:
-            json.dump(data, f, ensure_ascii=False, indent=2)
+        r = requests.get(url, headers=_github_headers(), params={"ref": GITHUB_BRANCH}, timeout=10)
+        if r.status_code == 200:
+            sha = r.json().get("sha")
+    except Exception:
+        pass
+
+    payload = {
+        "message": "更新持仓输入数据",
+        "content": content_b64,
+        "branch": GITHUB_BRANCH,
+    }
+    if sha:
+        payload["sha"] = sha
+
+    try:
+        requests.put(url, headers=_github_headers(), json=payload, timeout=10)
     except Exception:
         pass
 
@@ -220,7 +263,7 @@ def fill_rank(row, rank_df, code):
         row[c] = np.nan
 
 # =========================================================
-# 页面 1：场外基金持仓分析
+# 页面 1：财富持仓分析
 # =========================================================
 def render_fund_portfolio():
     st.title("财富持仓分析")
@@ -264,7 +307,7 @@ def render_fund_portfolio():
         profit = hold_amt - buy_amt
         profit_rate = (profit / buy_amt * 100) if buy_amt > 0 else np.nan
         plan_buy_wan = plan_total_wan * plan_weight / 100.0
-        progress = (buy_amt / plan_buy_wan  * 100.0) if plan_buy_wan > 0 else np.nan
+        progress = (buy_amt / (plan_buy_wan * 10000.0) * 100.0) if plan_buy_wan > 0 else np.nan
 
         row = {
             "基金": f"{code} {name}", "所属板块": sector, "权重": plan_weight,
